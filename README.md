@@ -139,6 +139,8 @@ For journal workflows, the historical `conference` column stores a stable journa
 
 `scripts/bootstrap_econ_journals.py` includes the configured TOP, A+, A, A-, and B economics/finance/accounting/statistics journals in `paperfetch/econ_journals.py`. Use `--list-journals` to inspect the exact titles and generated journal codes.
 
+For a complete runbook that another Codex agent can follow, see `docs/ECONOMICS_JOURNALS.md`.
+
 ## Usage Notes
 
 - Respect each provider's terms of service and rate limits.
