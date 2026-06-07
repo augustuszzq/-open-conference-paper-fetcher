@@ -7,10 +7,11 @@ This repository intentionally focuses on public-access workflows:
 - MLSys proceedings
 - Crossref metadata
 - OpenAlex
+- Unpaywall
 - Semantic Scholar
 - arXiv
 
-It does **not** include any direct ACM Digital Library PDF fetcher or any logic intended to bypass site protections.
+It does **not** include any direct paywalled publisher PDF fetcher, browser-login automation, CAPTCHA solving, cookie replay, or any logic intended to bypass site protections.
 
 ## What It Does
 
@@ -19,8 +20,10 @@ It does **not** include any direct ACM Digital Library PDF fetcher or any logic 
   - `NSDI`
   - `MLSys`
 - Bootstrap `manifest.csv` files from Crossref metadata for other conferences.
+- Bootstrap `manifest.csv` files for economics and finance journals by tier.
 - Recover missing papers in existing manifests from:
   - OpenAlex-linked public PDFs
+  - Unpaywall open-access locations
   - Semantic Scholar open-access links
   - arXiv title/author matching
 - Maintain per-directory `manifest.csv` files and a root-level `download_summary.txt`.
@@ -31,6 +34,8 @@ It does **not** include any direct ACM Digital Library PDF fetcher or any logic 
   Downloads public papers from USENIX and MLSys.
 - `scripts/bootstrap_crossref_manifest.py`
   Creates a `manifest.csv` from Crossref metadata only.
+- `scripts/bootstrap_econ_journals.py`
+  Creates manifests for configured economics and finance journals from Crossref metadata.
 - `scripts/recover_open_versions.py`
   Recovers unresolved manifest rows from public open-access sources.
 - `scripts/recover_arxiv_titles.py`
@@ -67,10 +72,45 @@ python3 scripts/bootstrap_crossref_manifest.py \
   --match-mode prefix
 ```
 
+List configured economics journals:
+
+```bash
+python3 scripts/bootstrap_econ_journals.py --list-journals
+```
+
+Bootstrap economics journal manifests for a year range:
+
+```bash
+python3 scripts/bootstrap_econ_journals.py \
+  --root ./papers \
+  --from-year 2023 \
+  --until-year 2025
+```
+
+Bootstrap only selected tiers or journals:
+
+```bash
+python3 scripts/bootstrap_econ_journals.py \
+  --root ./papers \
+  --from-year 2024 \
+  --until-year 2025 \
+  --tier TOP A+ \
+  --journal "American Economic Review" "Econometrica"
+```
+
 Recover missing PDFs from public open-access links:
 
 ```bash
 python3 scripts/recover_open_versions.py --root ./papers --include ASPLOS SOSP
+```
+
+Recover economics journal PDFs from public open-access links:
+
+```bash
+UNPAYWALL_EMAIL=you@example.com \
+python3 scripts/recover_open_versions.py \
+  --root ./papers \
+  --include AMERICAN_ECONOMIC_REVIEW ECONOMETRICA
 ```
 
 Recover missing PDFs from arXiv title/author matches:
@@ -93,16 +133,26 @@ Each `manifest.csv` uses these columns:
 - `pdf_url`
 - `output_path`
 
+For journal workflows, the historical `conference` column stores a stable journal code such as `AMERICAN_ECONOMIC_REVIEW`. Files are organized as `journal_code/year/manifest.csv`.
+
+## Economics Journal Coverage
+
+`scripts/bootstrap_econ_journals.py` includes the configured TOP, A+, A, A-, and B economics/finance/accounting/statistics journals in `paperfetch/econ_journals.py`. Use `--list-journals` to inspect the exact titles and generated journal codes.
+
 ## Usage Notes
 
 - Respect each provider's terms of service and rate limits.
 - arXiv requests are intentionally rate-limited.
 - Crossref requests should include a polite `User-Agent`.
+- Unpaywall does not require an API key, but it expects a contact email through `--unpaywall-email` or `UNPAYWALL_EMAIL`.
 - Public-recovery scripts only attempt non-ACM URLs.
+- Many economics journals are hosted by paywalled publishers. This project records their DOI/landing pages in manifests and then attempts only open-access recovery paths.
 
 ## What Is Deliberately Not Included
 
 - Any direct `dl.acm.org` PDF automation
+- Any direct paywalled publisher PDF automation
+- Any browser-login, institutional proxy, cookie, or CAPTCHA automation
 - Any CAPTCHA or anti-bot circumvention
 - Downloaded paper PDFs
 - Local run logs or machine-specific manifests

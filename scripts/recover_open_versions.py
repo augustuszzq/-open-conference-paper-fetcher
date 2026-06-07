@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -14,16 +15,18 @@ from paperfetch.net import resolve_to_pdf_bytes
 from paperfetch.open_metadata import (
     fetch_openalex_work,
     fetch_semanticscholar_paper,
+    fetch_unpaywall_work,
     iter_candidate_urls,
     iter_semanticscholar_candidate_urls,
+    iter_unpaywall_candidate_urls,
 )
 
 
 RECOVERABLE_STATUSES = {"pending", "error", "skipped"}
 
 
-def recover_row(task: tuple[Path, int, dict]) -> tuple[Path, int, dict]:
-    manifest_path, index, row = task
+def recover_row(task: tuple[Path, int, dict, str]) -> tuple[Path, int, dict]:
+    manifest_path, index, row, unpaywall_email = task
     doi = row.get("doi", "").strip()
     if not doi:
         row["note"] = "No DOI available for open-version lookup"
@@ -58,6 +61,32 @@ def recover_row(task: tuple[Path, int, dict]) -> tuple[Path, int, dict]:
             return manifest_path, index, row
         except Exception as exc:  # noqa: BLE001
             candidate_failures.append(f"{candidate} -> {exc}")
+
+    if unpaywall_email:
+        try:
+            work = fetch_unpaywall_work(doi, unpaywall_email)
+            time.sleep(0.15)
+            candidates = list(iter_unpaywall_candidate_urls(work))
+            if not candidates:
+                status_notes.append("No open-version candidates in Unpaywall")
+        except Exception as exc:  # noqa: BLE001
+            candidates = []
+            status_notes.append(f"Unpaywall lookup failed: {exc}")
+
+        for candidate in candidates:
+            try:
+                pdf_bytes, final_url = resolve_to_pdf_bytes(candidate)
+                if not pdf_bytes:
+                    continue
+                output_path = Path(row["output_path"])
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                output_path.write_bytes(pdf_bytes)
+                row["status"] = "downloaded"
+                row["pdf_url"] = final_url or candidate
+                row["note"] = f"Recovered from Unpaywall open version: {final_url or candidate}"
+                return manifest_path, index, row
+            except Exception as exc:  # noqa: BLE001
+                candidate_failures.append(f"{candidate} -> {exc}")
 
     try:
         paper = fetch_semanticscholar_paper(doi)
@@ -100,17 +129,22 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--include", nargs="*", default=[], help="Optional conference filter.")
     parser.add_argument("--workers", type=int, default=2, help="Parallel recovery workers.")
     parser.add_argument("--max-tasks", type=int, default=0, help="Optional cap for dry runs.")
+    parser.add_argument(
+        "--unpaywall-email",
+        default=os.environ.get("UNPAYWALL_EMAIL", ""),
+        help="Optional email for Unpaywall open-access lookup. Can also use UNPAYWALL_EMAIL.",
+    )
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
     manifest_rows = {path: load_manifest(path) for path in iter_manifest_paths(args.root, args.include)}
-    tasks: list[tuple[Path, int, dict]] = []
+    tasks: list[tuple[Path, int, dict, str]] = []
     for manifest_path, rows in manifest_rows.items():
         for index, row in enumerate(rows):
             if row.get("status") in RECOVERABLE_STATUSES and row.get("doi", "").strip():
-                tasks.append((manifest_path, index, row.copy()))
+                tasks.append((manifest_path, index, row.copy(), args.unpaywall_email.strip()))
 
     if args.max_tasks > 0:
         tasks = tasks[: args.max_tasks]

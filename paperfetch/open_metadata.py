@@ -10,6 +10,7 @@ from paperfetch.net import REQUEST_TIMEOUT
 
 OPENALEX_HEADERS = {"User-Agent": "open-conference-paper-fetcher/0.1 (mailto:noreply@example.com)"}
 SEMANTIC_SCHOLAR_HEADERS = {"User-Agent": "Mozilla/5.0"}
+UNPAYWALL_HEADERS = {"User-Agent": "open-conference-paper-fetcher/0.1"}
 
 
 def fetch_openalex_work(doi: str) -> dict:
@@ -27,6 +28,17 @@ def fetch_semanticscholar_paper(doi: str) -> dict:
         f"https://api.semanticscholar.org/graph/v1/paper/DOI:{doi}",
         params={"fields": "title,openAccessPdf,externalIds,isOpenAccess"},
         headers=SEMANTIC_SCHOLAR_HEADERS,
+        timeout=REQUEST_TIMEOUT,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def fetch_unpaywall_work(doi: str, email: str) -> dict:
+    response = requests.get(
+        f"https://api.unpaywall.org/v2/{doi}",
+        params={"email": email},
+        headers=UNPAYWALL_HEADERS,
         timeout=REQUEST_TIMEOUT,
     )
     response.raise_for_status()
@@ -105,6 +117,31 @@ def iter_semanticscholar_candidate_urls(paper: dict) -> Iterable[str]:
         if arxiv_url not in seen:
             seen.add(arxiv_url)
             candidates.append(arxiv_url)
+
+    candidates.sort(key=candidate_priority)
+    for url in candidates:
+        yield url
+
+
+def iter_unpaywall_candidate_urls(work: dict) -> Iterable[str]:
+    candidates: list[str] = []
+    seen: set[str] = set()
+
+    locations = []
+    best_location = work.get("best_oa_location")
+    if best_location:
+        locations.append(best_location)
+    locations.extend(work.get("oa_locations") or [])
+
+    for location in locations:
+        for key in ("url_for_pdf", "url", "url_for_landing_page"):
+            url = (location.get(key) or "").strip()
+            if not url or url in seen:
+                continue
+            if "dl.acm.org" in url or "doi.org" in url:
+                continue
+            seen.add(url)
+            candidates.append(url)
 
     candidates.sort(key=candidate_priority)
     for url in candidates:
